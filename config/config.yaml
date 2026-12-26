@@ -1,101 +1,40 @@
 # FLICKD Configuration
 
-# Model Settings
 models:
-  yolo:
-    model_path: "yolov8n.pt"
+  device: "auto"  # "auto", "cuda" or "cpu"
+
+  yolo:  # finds people, bags, ties and umbrellas
+    model_path: "data/models/yolov8n.pt"  # downloaded on first run
     confidence_threshold: 0.5
     iou_threshold: 0.45
-  
-  clip:
-    model_name: "ViT-B-32"
-    pretrained: "openai"
-    device: "cuda"  # or "cpu"
-  
-  vibe_classifier:
-    model_name: "ViT-B-32"
-    pretrained: "openai"
 
-# Detection Settings
+  clothing:  # finds garments on each person
+    model_name: "yainage90/fashion-object-detection"
+    revision: "fb0a4ff27adfe56500ab4d36e2586436eb1d2979"
+    confidence_threshold: 0.5
+    image_size: 448
+
+  clip:  # rebuild the index after changing this
+    model_name: "hf-hub:Marqo/marqo-fashionCLIP"  # CLIP ViT-B/16 trained on fashion products
+
 detection:
   frame_extraction_fps: 1.0  # Extract 1 frame per second
-  min_confidence: 0.5
-  fashion_classes:
-    - "person"  # Will map to fashion items
-    - "handbag"
-    - "backpack"
-    - "umbrella"
-    - "tie"
-    - "suitcase"
-  
-  # Map COCO classes to fashion categories
-  class_mapping:
-    "person": ["top", "bottom", "dress", "jacket"]
-    "handbag": ["bag"]
-    "backpack": ["bag"]
-    "umbrella": ["accessory"]
-    "tie": ["accessory"]
-    "suitcase": ["bag"]
 
-# Matching Settings
 matching:
   similarity_thresholds:
     exact_match: 0.9
-    similar_match: 0.75
-    no_match: 0.75
-  
-  top_k: 5  # Return top 5 matches
-  
+    similar_match: 0.6  # tuned by eye on the demo; revisit with your own catalog
+  top_k: 5  # Best match plus up to 4 alternatives
   faiss_index_path: "data/models/faiss_index.bin"
-  catalog_embeddings_path: "data/models/catalog_embeddings.npy"
-  catalog_metadata_path: "data/models/catalog_metadata.pkl"
+  catalog_metadata_path: "data/models/catalog_metadata.json"
 
-# Vibe Classification
 vibes:
-  supported_vibes:
-    - "Coquette"
-    - "Clean Girl"
-    - "Cottagecore"
-    - "Streetcore"
-    - "Y2K"
-    - "Boho"
-    - "Party Glam"
-  
-  top_k_vibes: 3  # Return top 1-3 vibes
-  min_confidence: 0.3
+  top_k_vibes: 3  # Return at most 3 vibes
+  min_confidence: 0.25  # Similarity above neutral text; unrelated captions scored under 0.2
 
-# Color Extraction
-color:
-  num_colors: 3  # Number of dominant colors to extract
-  color_names:
-    - "black"
-    - "white"
-    - "red"
-    - "blue"
-    - "green"
-    - "yellow"
-    - "orange"
-    - "pink"
-    - "purple"
-    - "brown"
-    - "gray"
-    - "beige"
-    - "navy"
-    - "maroon"
-    - "teal"
-
-# Paths
 paths:
-  videos_dir: "data/videos"
   catalog_dir: "data/catalog"
-  frames_dir: "data/frames"
-  crops_dir: "data/crops"
-  models_dir: "data/models"
 
-# API Settings
 api:
-  host: "0.0.0.0"
+  host: "127.0.0.1"  # The API has no login, so keep it local
   port: 8000
-  reload: false
-
-

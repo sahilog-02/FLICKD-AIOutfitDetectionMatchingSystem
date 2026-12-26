@@ -14,15 +14,15 @@ class CLIPEncoder:
     """CLIP encoder for image embeddings"""
     
     def __init__(self, 
-                 model_name: str = "ViT-B-32",
-                 pretrained: str = "openai",
+                 model_name: str = "hf-hub:Marqo/marqo-fashionCLIP",
+                 pretrained: str = None,
                  device: str = None):
         """
         Initialize CLIP encoder
         
         Args:
-            model_name: CLIP model name (e.g., "ViT-B-32")
-            pretrained: Pretrained weights (e.g., "openai")
+            model_name: open_clip model name, or "hf-hub:<repo>"
+            pretrained: Weights tag; not needed for "hf-hub:" models
             device: Device to run on ('cuda' or 'cpu'), auto-detected if None
         """
         # Auto-detect device
@@ -50,7 +50,7 @@ class CLIPEncoder:
             image: Input image as numpy array (BGR) or PIL Image (RGB)
         
         Returns:
-            Normalized embedding vector (512-dim for ViT-B-32)
+            Normalized embedding vector (512-dim for ViT-B models)
         """
         # Convert numpy array to PIL Image if needed
         if isinstance(image, np.ndarray):
@@ -70,23 +70,15 @@ class CLIPEncoder:
             
             return embedding.cpu().numpy().flatten()
     
-    def encode_image_from_url(self, url: str) -> np.ndarray:
-        """
-        Encode image from URL
-        
-        Args:
-            url: Image URL
-        
-        Returns:
-            Normalized embedding vector
-        """
-        try:
-            response = requests.get(url, timeout=10)
+    @staticmethod
+    def load_image(source: str) -> Image.Image:
+        """Load an RGB image from an http(s) URL or a local file"""
+        if source.startswith(("http://", "https://")):
+            response = requests.get(source, timeout=10)
             response.raise_for_status()
-            image = Image.open(BytesIO(response.content)).convert("RGB")
-            return self.encode_image(image)
-        except Exception as e:
-            raise ValueError(f"Failed to load image from URL {url}: {str(e)}")
+            source = BytesIO(response.content)
+        with Image.open(source) as image:
+            return image.convert("RGB")
     
     def encode_images_batch(self, images: List[Union[np.ndarray, Image.Image]]) -> np.ndarray:
         """

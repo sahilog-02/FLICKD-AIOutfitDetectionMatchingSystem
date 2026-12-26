@@ -1,9 +1,12 @@
 """Product matching logic with similarity thresholds"""
 
-from typing import List, Dict, Tuple
+from typing import Dict, List
 from .faiss_index import FAISSIndex
-from .clip_encoder import CLIPEncoder
 import numpy as np
+
+
+# Detectors often confuse these two, so either may match the other
+UPPER_BODY = {"top", "jacket"}
 
 
 class ProductMatcher:
@@ -11,7 +14,6 @@ class ProductMatcher:
     
     def __init__(self,
                  faiss_index: FAISSIndex,
-                 clip_encoder: CLIPEncoder,
                  exact_threshold: float = 0.9,
                  similar_threshold: float = 0.75,
                  top_k: int = 5):
@@ -20,23 +22,22 @@ class ProductMatcher:
         
         Args:
             faiss_index: FAISSIndex instance
-            clip_encoder: CLIPEncoder instance
             exact_threshold: Similarity threshold for exact match (default: 0.9)
             similar_threshold: Similarity threshold for similar match (default: 0.75)
             top_k: Number of top matches to retrieve (default: 5)
         """
         self.faiss_index = faiss_index
-        self.clip_encoder = clip_encoder
         self.exact_threshold = exact_threshold
         self.similar_threshold = similar_threshold
         self.top_k = top_k
     
-    def match_product(self, cropped_image: np.ndarray) -> List[Dict]:
+    def match(self, query_embedding: np.ndarray, fashion_type: str = None) -> List[Dict]:
         """
         Match a cropped detection to catalog products
         
         Args:
-            cropped_image: Cropped detection image as numpy array
+            query_embedding: CLIP embedding of the cropped item
+            fashion_type: Only match catalog products of this type, if the catalog has categories
         
         Returns:
             List of match dictionaries with:
@@ -45,11 +46,9 @@ class ProductMatcher:
             - match_type: "exact", "similar", or "no_match"
             - product_name: Product name (optional)
         """
-        # Encode cropped image
-        query_embedding = self.clip_encoder.encode_image(cropped_image)
-        
         # Search for similar products
-        results = self.faiss_index.search(query_embedding, top_k=self.top_k)
+        categories = UPPER_BODY if fashion_type in UPPER_BODY else {fashion_type} if fashion_type else None
+        results = self.faiss_index.search(query_embedding, top_k=self.top_k, categories=categories)
         
         matches = []
         for metadata, similarity in results:
@@ -63,7 +62,7 @@ class ProductMatcher:
             
             match = {
                 "matched_product_id": metadata.get("product_id", ""),
-                "confidence": float(similarity),
+                "confidence": min(float(similarity), 1.0),  # rounding can exceed 1,
                 "match_type": match_type,
                 "product_name": metadata.get("product_name", ""),
             }
@@ -71,23 +70,3 @@ class ProductMatcher:
             matches.append(match)
         
         return matches
-    
-    def match_products_batch(self, cropped_images: List[np.ndarray]) -> List[List[Dict]]:
-        """
-        Match multiple cropped detections to catalog
-        
-        Args:
-            cropped_images: List of cropped detection images
-        
-        Returns:
-            List of match lists, one per detection
-        """
-        all_matches = []
-        
-        for cropped_image in cropped_images:
-            matches = self.match_product(cropped_image)
-            all_matches.append(matches)
-        
-        return all_matches
-
-

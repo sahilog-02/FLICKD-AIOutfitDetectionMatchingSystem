@@ -11,7 +11,7 @@ def test_imports():
         from src.detection import FrameExtractor, YOLODetector, crop_detection
         from src.matching import CLIPEncoder, FAISSIndex, ProductMatcher
         from src.classification import VibeClassifier, VIBE_TAXONOMY
-        from src.utils import ColorExtractor, VideoProcessor
+        from src.utils import VideoProcessor
         from src.api.schemas import VideoProcessRequest, VideoProcessResponse
         assert True
     except ImportError as e:

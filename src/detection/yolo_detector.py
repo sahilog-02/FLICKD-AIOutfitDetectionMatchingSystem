@@ -11,27 +11,28 @@ class YOLODetector:
     
     # COCO class names that are relevant for fashion
     FASHION_CLASSES = {
-        0: "person",  # Will detect person, can infer clothing
-        24: "handbag",
+        0: "person",  # ClothingDetector finds the garments
+        24: "backpack",
         25: "umbrella",
-        26: "backpack",
+        26: "handbag",
         27: "tie",
         28: "suitcase",
     }
     
     # Map to fashion categories
     CLASS_TO_FASHION_TYPE = {
-        "person": ["top", "bottom", "dress", "jacket"],
-        "handbag": ["bag"],
-        "backpack": ["bag"],
-        "umbrella": ["accessory"],
-        "tie": ["accessory"],
-        "suitcase": ["bag"],
+        "person": "person",
+        "handbag": "bag",
+        "backpack": "bag",
+        "umbrella": "accessory",
+        "tie": "accessory",
+        "suitcase": "bag",
     }
     
     def __init__(self, 
                  model_path: str = "yolov8n.pt",
                  confidence_threshold: float = 0.5,
+                 iou_threshold: float = 0.45,
                  device: str = None):
         """
         Initialize YOLOv8 detector
@@ -39,10 +40,12 @@ class YOLODetector:
         Args:
             model_path: Path to YOLOv8 model weights
             confidence_threshold: Minimum confidence for detections
+            iou_threshold: Overlap above which duplicate boxes are merged
             device: Device to run on ('cuda' or 'cpu'), auto-detected if None
         """
         self.model = YOLO(model_path)
         self.confidence_threshold = confidence_threshold
+        self.iou_threshold = iou_threshold
         
         # Auto-detect device
         if device is None:
@@ -69,7 +72,8 @@ class YOLODetector:
             - fashion_type: Inferred fashion category
         """
         # Run YOLO inference
-        results = self.model(frame, conf=self.confidence_threshold, verbose=False)
+        results = self.model(frame, conf=self.confidence_threshold, iou=self.iou_threshold,
+                             classes=list(self.FASHION_CLASSES), verbose=False)
         
         detections = []
         
@@ -83,10 +87,6 @@ class YOLODetector:
                 class_id = int(box.cls[0].item())
                 confidence = float(box.conf[0].item())
                 
-                # Skip if not a fashion-relevant class
-                if class_id not in self.FASHION_CLASSES:
-                    continue
-                
                 class_name = self.FASHION_CLASSES[class_id]
                 
                 # Get bounding box (xyxy format)
@@ -96,16 +96,13 @@ class YOLODetector:
                 # Convert to (x, y, w, h) format
                 bbox = (float(x1), float(y1), float(x2 - x1), float(y2 - y1))
                 
-                # Get fashion type
-                fashion_types = self.CLASS_TO_FASHION_TYPE.get(class_name, ["unknown"])
-                
                 # Create detection entry
                 detection = {
                     "class_name": class_name,
                     "bbox": bbox,
                     "confidence": confidence,
                     "frame_number": frame_number,
-                    "fashion_type": fashion_types[0],  # Use first type
+                    "fashion_type": self.CLASS_TO_FASHION_TYPE[class_name],
                 }
                 
                 detections.append(detection)
