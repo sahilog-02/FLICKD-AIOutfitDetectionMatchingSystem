@@ -2,9 +2,10 @@
 
 import faiss
 import numpy as np
-import pickle
+import json
 import os
-from typing import List, Tuple, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import List, Optional, Set, Tuple
 import pandas as pd
 
 
@@ -60,76 +61,57 @@ class FAISSIndex:
         
         print(f"Built FAISS index with {len(embeddings)} products")
     
-    def build_from_catalog(self, catalog_df: pd.DataFrame, encoder, batch_size: int = 32, use_first_image_only: bool = True):
+    def build_from_catalog(self, catalog_df: pd.DataFrame, encoder, batch_size: int = 32):
         """
-        Build index from catalog DataFrame
+        Build index from catalog DataFrame, using the first image of each product
         
         Args:
-            catalog_df: DataFrame with columns: product_id (or 'id'), product_name (optional), image_url
+            catalog_df: DataFrame with columns: product_id, image_url (URL or local path),
+                and optionally product_name and category
             encoder: CLIPEncoder instance for encoding images
             batch_size: Batch size for encoding
-            use_first_image_only: If True, use only first image per product (default: True)
         """
-        # Handle column name variations
-        if 'product_id' not in catalog_df.columns and 'id' in catalog_df.columns:
-            catalog_df = catalog_df.rename(columns={'id': 'product_id'})
+        catalog_df = catalog_df[catalog_df['image_url'] != ''].drop_duplicates('product_id')
+        products = catalog_df.to_dict('records')
+        print(f"Encoding {len(products)} catalog images...")
         
-        # If multiple images per product, use first image only
-        if use_first_image_only:
-            catalog_df = catalog_df.groupby('product_id').first().reset_index()
-            print(f"Using first image per product. Processing {len(catalog_df)} unique products...")
+        def load(product):
+            try:
+                return encoder.load_image(product['image_url'])
+            except Exception as e:
+                print(f"Warning: Skipping product {product['product_id']}: {e}")
+                return None
         
         embeddings_list = []
         metadata_list = []
-        
-        print(f"Encoding {len(catalog_df)} catalog images...")
-        
-        # Process in batches
-        for i in range(0, len(catalog_df), batch_size):
-            batch = catalog_df.iloc[i:i + batch_size]
-            
-            # Encode batch
-            try:
-                embeddings_batch = []
-                for _, row in batch.iterrows():
-                    try:
-                        embedding = encoder.encode_image_from_url(row['image_url'])
-                        embeddings_batch.append(embedding)
-                        metadata_list.append({
-                            'product_id': str(row['product_id']),  # Convert to string
-                            'product_name': row.get('product_name', f"Product {row['product_id']}"),
-                            'image_url': row['image_url']
-                        })
-                    except Exception as e:
-                        print(f"Warning: Failed to encode image for product {row['product_id']}: {e}")
-                        continue
-                
-                if embeddings_batch:
-                    embeddings_list.extend(embeddings_batch)
-            
-            except Exception as e:
-                print(f"Error processing batch {i}: {e}")
-                continue
-            
-            if (i + batch_size) % 100 == 0:
-                print(f"Processed {min(i + batch_size, len(catalog_df))} / {len(catalog_df)} products")
+        with ThreadPoolExecutor(16) as pool:
+            for i in range(0, len(products), batch_size):
+                batch = products[i:i + batch_size]
+                loaded = [(p, image) for p, image in zip(batch, pool.map(load, batch)) if image]
+                if loaded:
+                    embeddings_list.append(encoder.encode_images_batch([image for _, image in loaded]))
+                    metadata_list.extend({
+                        'product_id': str(p['product_id']),
+                        'product_name': p.get('product_name') or f"Product {p['product_id']}",
+                        'image_url': p['image_url'],
+                        'category': (p.get('category') or '').strip().lower(),
+                    } for p, _ in loaded)
+                print(f"Processed {min(i + batch_size, len(products))} / {len(products)} products")
         
         if not embeddings_list:
-            raise ValueError("No valid embeddings generated from catalog")
+            raise ValueError("No catalog images could be loaded")
         
-        # Convert to numpy array
-        embeddings = np.array(embeddings_list)
-        
-        # Build index
-        self.build_index(embeddings, metadata_list)
+        self.build_index(np.vstack(embeddings_list), metadata_list)
     
-    def search(self, query_embedding: np.ndarray, top_k: int = 5) -> List[Tuple[dict, float]]:
+    def search(self, query_embedding: np.ndarray, top_k: int = 5,
+               categories: Optional[Set[str]] = None) -> List[Tuple[dict, float]]:
         """
         Search for similar products
         
         Args:
             query_embedding: Query embedding vector (normalized)
             top_k: Number of top results to return
+            categories: Only return products in these categories, or with none set
         
         Returns:
             List of (metadata_dict, similarity_score) tuples, sorted by similarity
@@ -144,12 +126,17 @@ class FAISSIndex:
         query_embedding = query_embedding.reshape(1, -1).astype(np.float32)
         
         # Search
-        similarities, indices = self.index.search(query_embedding, min(top_k, len(self.metadata)))
+        params = None
+        if categories:
+            allowed = [i for i, m in enumerate(self.metadata)
+                       if not m.get('category') or m['category'] in categories]
+            params = faiss.SearchParameters(sel=faiss.IDSelectorBatch(allowed))
+        similarities, indices = self.index.search(query_embedding, top_k, params=params)
         
         # Get results
         results = []
         for idx, sim in zip(indices[0], similarities[0]):
-            if idx < len(self.metadata):
+            if idx >= 0:  # FAISS pads missing results with -1
                 results.append((self.metadata[idx], float(sim)))
         
         return results
@@ -160,7 +147,7 @@ class FAISSIndex:
         
         Args:
             index_path: Path to save FAISS index
-            metadata_path: Path to save metadata pickle
+            metadata_path: Path to save metadata JSON
         """
         if not self.is_built:
             raise ValueError("Index not built. Cannot save.")
@@ -170,8 +157,8 @@ class FAISSIndex:
         faiss.write_index(self.index, index_path)
         
         # Save metadata
-        with open(metadata_path, 'wb') as f:
-            pickle.dump(self.metadata, f)
+        with open(metadata_path, 'w', encoding='utf-8') as f:
+            json.dump(self.metadata, f)
         
         print(f"Saved index to {index_path} and metadata to {metadata_path}")
     
@@ -181,7 +168,7 @@ class FAISSIndex:
         
         Args:
             index_path: Path to FAISS index file
-            metadata_path: Path to metadata pickle file
+            metadata_path: Path to metadata JSON file
         """
         if not os.path.exists(index_path):
             raise FileNotFoundError(f"Index file not found: {index_path}")
@@ -193,8 +180,8 @@ class FAISSIndex:
         self.embedding_dim = self.index.d
         
         # Load metadata
-        with open(metadata_path, 'rb') as f:
-            self.metadata = pickle.load(f)
+        with open(metadata_path, encoding='utf-8') as f:
+            self.metadata = json.load(f)
         
         self.is_built = True
         print(f"Loaded index with {len(self.metadata)} products from {index_path}")

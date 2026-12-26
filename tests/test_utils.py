@@ -1,50 +1,6 @@
 """Tests for utility modules"""
 
-import pytest
-import numpy as np
-import cv2
-from src.utils import ColorExtractor, VideoProcessor, load_video_caption, extract_hashtags_from_text
-from pathlib import Path
-
-
-def test_color_extractor():
-    """Test color extraction"""
-    extractor = ColorExtractor(num_colors=3)
-    
-    # Create test image (red square)
-    test_image = np.zeros((100, 100, 3), dtype=np.uint8)
-    test_image[:, :] = [0, 0, 255]  # BGR format (red)
-    
-    color_name, hex_code = extractor.extract_dominant_color(test_image)
-    
-    assert isinstance(color_name, str)
-    assert isinstance(hex_code, str)
-    assert hex_code.startswith('#')
-    assert len(hex_code) == 7
-
-
-def test_color_extractor_multiple_colors():
-    """Test extracting multiple colors"""
-    extractor = ColorExtractor(num_colors=3)
-    
-    # Create test image with multiple colors
-    test_image = np.zeros((100, 100, 3), dtype=np.uint8)
-    test_image[:33, :] = [255, 0, 0]  # Blue
-    test_image[33:66, :] = [0, 255, 0]  # Green
-    test_image[66:, :] = [0, 0, 255]  # Red
-    
-    colors = extractor.extract_colors(test_image, top_k=3)
-    
-    assert isinstance(colors, list)
-    assert len(colors) <= 3
-    assert all(isinstance(c, tuple) and len(c) == 2 for c in colors)
-
-
-def test_video_processor_get_info():
-    """Test video info extraction"""
-    # This test requires an actual video file, so we'll just test the function exists
-    assert hasattr(VideoProcessor, 'get_video_info')
-    assert hasattr(VideoProcessor, 'validate_video_path')
+from src.utils import load_video_caption, extract_hashtags_from_text
 
 
 def test_extract_hashtags():

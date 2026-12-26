@@ -4,14 +4,19 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 
 
-class ProductMatch(BaseModel):
-    """Product match result"""
-    type: str = Field(..., description="Fashion item type (e.g., 'dress', 'top')")
-    color: str = Field(..., description="Dominant color name")
-    match_type: str = Field(..., description="Match type: 'exact', 'similar', or 'no_match'")
+class CatalogMatch(BaseModel):
+    """One catalog product similar to a detected item"""
+    match_type: str = Field(..., description="Match type: 'exact' or 'similar'")
     matched_product_id: str = Field(..., description="Matched product ID")
     confidence: float = Field(..., ge=0.0, le=1.0, description="Similarity confidence score")
     product_name: Optional[str] = Field(None, description="Product name")
+
+
+class ProductMatch(CatalogMatch):
+    """A detected item with its best catalog match"""
+    type: str = Field(..., description="Fashion item type (e.g., 'dress', 'top')")
+    color: str = Field(..., description="Dominant color name")
+    alternatives: List[CatalogMatch] = Field(default_factory=list, description="Next best matches")
 
 
 class VideoProcessRequest(BaseModel):

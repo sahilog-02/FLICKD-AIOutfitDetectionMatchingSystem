@@ -2,7 +2,7 @@
 
 import cv2
 import os
-from typing import List, Tuple
+from typing import Iterator, List, Tuple
 import numpy as np
 
 
@@ -18,58 +18,44 @@ class FrameExtractor:
         """
         self.fps = fps
     
-    def extract_frames(self, video_path: str, output_dir: str = None) -> List[Tuple[np.ndarray, int]]:
+    def extract_frames(self, video_path: str) -> List[Tuple[np.ndarray, int]]:
+        """Return all sampled frames as a list of (frame_array, frame_number)"""
+        return list(self.iter_frames(video_path))
+    
+    def iter_frames(self, video_path: str) -> Iterator[Tuple[np.ndarray, int]]:
         """
-        Extract frames from video at specified FPS
+        Yield frames at the specified FPS, one at a time to keep memory flat
         
         Args:
             video_path: Path to input video file
-            output_dir: Optional directory to save frames
         
-        Returns:
-            List of tuples (frame_array, frame_number)
+        Yields:
+            Tuples (frame_array, frame_number in the source video)
         """
         if not os.path.exists(video_path):
             raise FileNotFoundError(f"Video file not found: {video_path}")
         
         cap = cv2.VideoCapture(video_path)
-        if not cap.isOpened():
-            raise ValueError(f"Could not open video file: {video_path}")
-        
-        # Get video properties
-        video_fps = cap.get(cv2.CAP_PROP_FPS)
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        frame_interval = int(video_fps / self.fps) if self.fps > 0 else 1
-        
-        frames = []
-        frame_number = 0
-        extracted_count = 0
-        
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
+        try:
+            if not cap.isOpened():
+                raise ValueError(f"Could not open video file: {video_path}")
             
-            # Extract frame at specified interval
-            if frame_number % frame_interval == 0:
-                frames.append((frame.copy(), frame_number))
-                
-                # Save frame if output directory is provided
-                if output_dir:
-                    os.makedirs(output_dir, exist_ok=True)
-                    frame_filename = os.path.join(
-                        output_dir, 
-                        f"frame_{frame_number:06d}.jpg"
-                    )
-                    cv2.imwrite(frame_filename, frame)
-                
-                extracted_count += 1
+            # Some containers report 0 or NaN
+            video_fps = cap.get(cv2.CAP_PROP_FPS)
+            if not video_fps > 0:
+                video_fps = 30.0
+            frame_interval = max(1, round(video_fps / self.fps)) if self.fps > 0 else 1
             
-            frame_number += 1
-        
-        cap.release()
-        
-        return frames
+            frame_number = 0
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                if frame_number % frame_interval == 0:
+                    yield frame, frame_number
+                frame_number += 1
+        finally:
+            cap.release()
     
     def extract_frame_at_time(self, video_path: str, timestamp: float) -> np.ndarray:
         """

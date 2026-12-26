@@ -6,17 +6,24 @@ from .vibe_taxonomy import VIBE_TAXONOMY, get_vibe_prompts, load_vibes_from_json
 from ..matching.clip_encoder import CLIPEncoder
 
 
+# CLIP scores any two sentences as fairly similar, so scores are measured relative to these
+NEUTRAL_TEXTS = [
+    "a video", "hello", "random text", "a recipe for dinner", "sports news",
+    "a software tutorial", "a photo of an animal", "office paperwork",
+]
+
+
 class VibeClassifier:
     """Zero-shot vibe classifier using CLIP-Text"""
     
-    def __init__(self, clip_encoder: CLIPEncoder, top_k: int = 3, min_confidence: float = 0.3):
+    def __init__(self, clip_encoder: CLIPEncoder, top_k: int = 3, min_confidence: float = 0.25):
         """
         Initialize vibe classifier
         
         Args:
             clip_encoder: CLIPEncoder instance (shared with image encoder)
             top_k: Number of top vibes to return (default: 3)
-            min_confidence: Minimum confidence threshold (default: 0.3)
+            min_confidence: Minimum similarity above neutral text (default: 0.25)
         """
         self.clip_encoder = clip_encoder
         self.top_k = top_k
@@ -24,8 +31,15 @@ class VibeClassifier:
         self.vibe_taxonomy = VIBE_TAXONOMY
         self.vibe_prompts = get_vibe_prompts()
         
+        self.neutral_embedding = np.mean([clip_encoder.encode_text(t) for t in NEUTRAL_TEXTS], axis=0)
+        
         # Pre-encode vibe prompts for efficiency
         self.vibe_embeddings = self._encode_vibe_prompts()
+    
+    def _encode(self, text: str) -> np.ndarray:
+        """Encode text as a unit vector pointing away from neutral text"""
+        embedding = self.clip_encoder.encode_text(text) - self.neutral_embedding
+        return embedding / (np.linalg.norm(embedding) + 1e-8)
     
     def _encode_vibe_prompts(self) -> Dict[str, np.ndarray]:
         """
@@ -37,7 +51,7 @@ class VibeClassifier:
         embeddings = {}
         for vibe in self.vibe_taxonomy:
             prompt = self.vibe_prompts.get(vibe, f"A photo of a {vibe.lower()} style outfit")
-            embedding = self.clip_encoder.encode_text(prompt)
+            embedding = self._encode(prompt)
             embeddings[vibe] = embedding
         
         return embeddings
@@ -60,7 +74,7 @@ class VibeClassifier:
             return []
         
         # Encode input text
-        text_embedding = self.clip_encoder.encode_text(text_input)
+        text_embedding = self._encode(text_input)
         
         # Compute cosine similarity with all vibe embeddings
         similarities = []

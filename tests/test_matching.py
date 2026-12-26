@@ -1,68 +1,35 @@
 """Tests for matching module"""
 
-import pytest
 import numpy as np
-from src.matching import CLIPEncoder, FAISSIndex, ProductMatcher
+
+from src.matching import FAISSIndex, ProductMatcher
 
 
-def test_clip_encoder():
-    """Test CLIP encoder initialization"""
-    encoder = CLIPEncoder()
-    assert encoder.device in ["cuda", "cpu"]
+def build_index():
+    index = FAISSIndex()
+    index.build_index(np.eye(512, dtype=np.float32)[:3], [
+        {"product_id": "0", "product_name": "Tee", "category": "top"},
+        {"product_id": "1", "product_name": "Tote", "category": "bag"},
+        {"product_id": "2", "product_name": "Uncategorized", "category": ""},
+    ])
+    return index
 
 
-def test_faiss_index():
-    """Test FAISS index"""
-    index = FAISSIndex(embedding_dim=512)
-    
-    # Create dummy embeddings
-    embeddings = np.random.rand(10, 512).astype(np.float32)
-    # Normalize
-    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-    embeddings = embeddings / (norms + 1e-8)
-    
-    # Create dummy metadata
-    metadata = [{"product_id": f"prod_{i}", "product_name": f"Product {i}", "image_url": ""} 
-                for i in range(10)]
-    
-    # Build index
-    index.build_index(embeddings, metadata)
-    assert index.is_built
-    
-    # Test search
-    query = np.random.rand(512).astype(np.float32)
-    query = query / (np.linalg.norm(query) + 1e-8)
-    results = index.search(query, top_k=5)
-    
-    assert len(results) <= 5
-    assert all(isinstance(r[0], dict) for r in results)
-    assert all(isinstance(r[1], float) for r in results)
+def query(*weights):
+    embedding = np.zeros(512, dtype=np.float32)
+    embedding[:len(weights)] = weights
+    return embedding / np.linalg.norm(embedding)
 
 
-def test_product_matcher():
-    """Test product matcher"""
-    # Create dummy index
-    index = FAISSIndex(embedding_dim=512)
-    embeddings = np.random.rand(10, 512).astype(np.float32)
-    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-    embeddings = embeddings / (norms + 1e-8)
-    metadata = [{"product_id": f"prod_{i}", "product_name": f"Product {i}", "image_url": ""} 
-                for i in range(10)]
-    index.build_index(embeddings, metadata)
-    
-    # Create encoder (will use actual CLIP, so may be slow)
-    encoder = CLIPEncoder()
-    
-    # Create matcher
-    matcher = ProductMatcher(
-        faiss_index=index,
-        clip_encoder=encoder,
-        exact_threshold=0.9,
-        similar_threshold=0.75,
-        top_k=5
-    )
-    
-    assert matcher.exact_threshold == 0.9
-    assert matcher.similar_threshold == 0.75
+def test_match_types_follow_the_thresholds():
+    matches = ProductMatcher(build_index(), exact_threshold=0.9, similar_threshold=0.3).match(query(1, 0.4))
+    assert [(m["matched_product_id"], m["match_type"]) for m in matches] == [
+        ("0", "exact"), ("1", "similar"), ("2", "no_match")]
 
 
+def test_only_the_same_kind_of_item_is_matched():
+    matcher = ProductMatcher(build_index())
+    ids = lambda kind: {m["matched_product_id"] for m in matcher.match(query(1, 0.4), kind)}
+    assert ids("bag") == {"1", "2"}
+    assert ids("jacket") == {"0", "2"}  # jackets and tops are interchangeable
+    assert ids("hat") == {"2"}

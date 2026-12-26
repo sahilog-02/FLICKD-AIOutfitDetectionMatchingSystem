@@ -84,4 +84,7 @@ results/
 !tsconfig.json
 
 
-yolov8n.pt
+
+# Your own catalog and the demo download
+data/catalog/*
+!data/catalog/catalog_template.csv
