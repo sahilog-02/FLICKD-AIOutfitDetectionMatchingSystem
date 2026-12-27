@@ -53,8 +53,9 @@ flowchart TD
     YOLO --> Garment[Clothing Detector: garments on each person]
     YOLO --> CLIPImg[Fashion CLIP Image Encoder]
     Garment --> CLIPImg
-    CLIPImg --> FAISS[FAISS Search, same category only]
-    CLIPImg --> Color[Zero-shot Color]
+    CLIPImg --> Track[Tracking: group sightings of the same garment]
+    Track --> FAISS[FAISS Search, same category only]
+    Track --> Color[Zero-shot Color]
     FAISS --> Match[Best Match + Alternatives]
 
     Caption[Caption + Hashtags] --> CLIPTxt[Fashion CLIP Text Encoder]
@@ -65,15 +66,18 @@ flowchart TD
     Vibe --> Output
 ```
 
-1. **Frame extraction**: OpenCV samples the video at 1 frame per second.
+1. **Frame extraction**: OpenCV samples the video at 6 frames per second to follow people, and looks for
+   garments in 1 frame per second.
 2. **Detection**: YOLOv8 finds people, bags, ties and umbrellas. A clothing detector then finds the
    tops, bottoms, dresses, jackets, shoes, hats and bags on each person.
-3. **Matching**: each item becomes a 512-dimensional CLIP embedding, and FAISS returns the 5 closest
-   products by cosine similarity: exact (0.9 and up), similar (0.6 to 0.9), or dropped.
-4. **Color**: the same embedding is compared with 15 color names.
-5. **Vibes**: the caption and hashtags are compared with 7 vibes (Coquette, Clean Girl, Cottagecore,
-   Streetcore, Y2K, Boho, Party Glam). Unrelated captions get no vibe.
-6. **Output**: each matched product is listed once, from its most confident sighting.
+3. **Tracking**: sightings of the same garment are grouped by who wears it, how it looks (a
+   512-dimensional CLIP embedding) and its color.
+4. **Matching**: FAISS compares each garment's average embedding with the catalog and returns the 5
+   closest products by cosine similarity: exact (0.9 and up), similar (0.6 to 0.9), or dropped.
+5. **Color**: the same embedding is compared with 15 color names.
+6. **Vibes**: the caption and hashtags are compared with 7 vibes (Coquette, Clean Girl, Cottagecore,
+   Streetcore, Y2K, Boho, Party Glam). Plain or unrelated captions get no vibe.
+7. **Output**: each garment gives one product, and each product is listed once.
 
 Thresholds and models are set in `config/config.yaml`.
 
@@ -106,10 +110,11 @@ Thresholds and models are set in `config/config.yaml`.
 
 ## Limitations
 
-- The match thresholds were tuned by eye on one sample video. Tune them on your own catalog.
+- Matching and tracking were tuned on one sample video. Check the thresholds on your own catalog.
+- Vibes were exactly right for 17 of 20 made-up test captions. They have not been tested on real ones.
 - Colors agreed with the sample catalog's labels about 70% of the time (300 products).
 - Small, blurry or half-hidden items are often missed or mismatched.
-- One garment can match different products in different frames, so it may be listed more than once.
+- A garment may still be listed twice if its wearer leaves and comes back looking different.
 
 ## Tests
 

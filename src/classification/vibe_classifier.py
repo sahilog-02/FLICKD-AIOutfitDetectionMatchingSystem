@@ -2,7 +2,7 @@
 
 import numpy as np
 from typing import List, Tuple, Dict
-from .vibe_taxonomy import VIBE_TAXONOMY, get_vibe_prompts, load_vibes_from_json
+from .vibe_taxonomy import VIBE_TAXONOMY, get_vibe_keywords
 from ..matching.clip_encoder import CLIPEncoder
 
 
@@ -12,49 +12,55 @@ NEUTRAL_TEXTS = [
     "a software tutorial", "a photo of an animal", "office paperwork",
 ]
 
+# Without these, any caption about clothes scores high on every vibe
+NEUTRAL_FASHION_TEXTS = [
+    "my outfit today", "outfit of the day", "what I wore this week", "new clothes haul",
+    "a photo of a person wearing clothes", "fashion and style", "trying on clothes",
+]
+
 
 class VibeClassifier:
     """Zero-shot vibe classifier using CLIP-Text"""
     
-    def __init__(self, clip_encoder: CLIPEncoder, top_k: int = 3, min_confidence: float = 0.25):
+    def __init__(self, clip_encoder: CLIPEncoder, top_k: int = 3,
+                 min_confidence: float = 0.27, max_gap: float = 0.05):
         """
         Initialize vibe classifier
         
         Args:
             clip_encoder: CLIPEncoder instance (shared with image encoder)
             top_k: Number of top vibes to return (default: 3)
-            min_confidence: Minimum similarity above neutral text (default: 0.25)
+            min_confidence: Minimum similarity above neutral text (default: 0.27)
+            max_gap: Largest distance from the top vibe's score (default: 0.05)
         """
         self.clip_encoder = clip_encoder
         self.top_k = top_k
         self.min_confidence = min_confidence
+        self.max_gap = max_gap
         self.vibe_taxonomy = VIBE_TAXONOMY
-        self.vibe_prompts = get_vibe_prompts()
+        self.vibe_keywords = get_vibe_keywords()
         
-        self.neutral_embedding = np.mean([clip_encoder.encode_text(t) for t in NEUTRAL_TEXTS], axis=0)
+        self.neutral_embedding = np.mean([
+            np.mean([clip_encoder.encode_text(t) for t in texts], axis=0)
+            for texts in (NEUTRAL_TEXTS, NEUTRAL_FASHION_TEXTS)
+        ], axis=0)
         
-        # Pre-encode vibe prompts for efficiency
-        self.vibe_embeddings = self._encode_vibe_prompts()
+        # Pre-encode vibes for efficiency
+        self.vibe_embeddings = self._encode_vibes()
     
     def _encode(self, text: str) -> np.ndarray:
         """Encode text as a unit vector pointing away from neutral text"""
         embedding = self.clip_encoder.encode_text(text) - self.neutral_embedding
         return embedding / (np.linalg.norm(embedding) + 1e-8)
     
-    def _encode_vibe_prompts(self) -> Dict[str, np.ndarray]:
+    def _encode_vibes(self) -> Dict[str, np.ndarray]:
         """
-        Pre-encode all vibe prompts
+        Pre-encode the keywords of every vibe
         
         Returns:
             Dictionary mapping vibe names to embeddings
         """
-        embeddings = {}
-        for vibe in self.vibe_taxonomy:
-            prompt = self.vibe_prompts.get(vibe, f"A photo of a {vibe.lower()} style outfit")
-            embedding = self._encode(prompt)
-            embeddings[vibe] = embedding
-        
-        return embeddings
+        return {vibe: self._encode(", ".join(self.vibe_keywords[vibe])) for vibe in self.vibe_taxonomy}
     
     def classify(self, caption: str = "", hashtags: str = "") -> List[Tuple[str, float]]:
         """
@@ -86,8 +92,9 @@ class VibeClassifier:
         # Sort by similarity (descending)
         similarities.sort(key=lambda x: x[1], reverse=True)
         
-        # Filter by minimum confidence and return top-k
-        filtered = [(vibe, conf) for vibe, conf in similarities if conf >= self.min_confidence]
+        # Keep confident vibes that are close to the best one, and return top-k
+        cutoff = max(self.min_confidence, similarities[0][1] - self.max_gap)
+        filtered = [(vibe, conf) for vibe, conf in similarities if conf >= cutoff]
         
         return filtered[:self.top_k]
     

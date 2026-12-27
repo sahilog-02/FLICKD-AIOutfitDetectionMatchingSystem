@@ -38,24 +38,6 @@ VIBE_TAXONOMY = [
 ]
 
 
-def get_vibe_prompts() -> dict:
-    """
-    Get prompt templates for each vibe
-    
-    Returns:
-        Dictionary mapping vibe names to prompt templates
-    """
-    return {
-        "Coquette": "A photo of a coquette style outfit with feminine, romantic, and playful aesthetic",
-        "Clean Girl": "A photo of a clean girl style outfit with minimal, fresh, and effortless aesthetic",
-        "Cottagecore": "A photo of a cottagecore style outfit with rustic, natural, and vintage aesthetic",
-        "Streetcore": "A photo of a streetcore style outfit with urban, edgy, and casual aesthetic",
-        "Y2K": "A photo of a Y2K style outfit with 2000s fashion, nostalgic, and trendy aesthetic",
-        "Boho": "A photo of a boho style outfit with bohemian, free-spirited, and eclectic aesthetic",
-        "Party Glam": "A photo of a party glam style outfit with glamorous, elegant, and festive aesthetic",
-    }
-
-
 def get_vibe_keywords() -> dict:
     """
     Get keywords associated with each vibe

@@ -18,19 +18,21 @@ models:
     model_name: "hf-hub:Marqo/marqo-fashionCLIP"  # CLIP ViT-B/16 trained on fashion products
 
 detection:
-  frame_extraction_fps: 1.0  # Extract 1 frame per second
+  frame_extraction_fps: 1.0  # Look for garments in 1 frame per second
+  tracking_fps: 6.0  # Follow people at this rate, so each garment is listed once
 
 matching:
   similarity_thresholds:
     exact_match: 0.9
-    similar_match: 0.6  # tuned by eye on the demo; revisit with your own catalog
+    similar_match: 0.6  # below this, every demo match was wrong; revisit with your own catalog
   top_k: 5  # Best match plus up to 4 alternatives
   faiss_index_path: "data/models/faiss_index.bin"
   catalog_metadata_path: "data/models/catalog_metadata.json"
 
 vibes:
   top_k_vibes: 3  # Return at most 3 vibes
-  min_confidence: 0.25  # Similarity above neutral text; unrelated captions scored under 0.2
+  min_confidence: 0.27  # Similarity above neutral text, including generic fashion phrases
+  max_gap: 0.05  # Extra vibes must score this close to the best one
 
 paths:
   catalog_dir: "data/catalog"

@@ -17,6 +17,7 @@ class FrameExtractor:
             fps: Frames per second to extract (default: 1.0)
         """
         self.fps = fps
+        self.video_fps = None  # of the video being read, set by iter_frames
     
     def extract_frames(self, video_path: str) -> List[Tuple[np.ndarray, int]]:
         """Return all sampled frames as a list of (frame_array, frame_number)"""
@@ -44,6 +45,7 @@ class FrameExtractor:
             video_fps = cap.get(cv2.CAP_PROP_FPS)
             if not video_fps > 0:
                 video_fps = 30.0
+            self.video_fps = video_fps
             frame_interval = max(1, round(video_fps / self.fps)) if self.fps > 0 else 1
             
             frame_number = 0
